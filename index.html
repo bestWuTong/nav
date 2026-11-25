@@ -161,7 +161,7 @@
 
   .list{ display: flex; flex-direction: column; }
 
-  /* 行：左轨生长 + 扫光 + 选中擦除填充 */
+  /* 行：左轨生长 + 扫光 + 选中描边 */
   .row{
     position: relative;
     display: flex;
@@ -170,12 +170,9 @@
     padding: 7px 9px 7px 11px;
     overflow: hidden;
     background-color: transparent;
-    background-image: linear-gradient(var(--accent), var(--accent));
-    background-repeat: no-repeat;
-    background-position: left center;
-    background-size: 0% 100%;
+    box-shadow: inset 0 0 0 1px rgba(43,255,136,0);
     transition: background-color .22s ease,
-                background-size .26s cubic-bezier(.22,1,.36,1),
+                box-shadow .24s ease,
                 transform .24s cubic-bezier(.22,1,.36,1);
   }
   .row[hidden]{ display: none; }
@@ -290,22 +287,23 @@
   }
   .row:active{ transform: translateX(2px) scale(.995); }
 
-  /* 键盘选中：绿色从左擦入 */
+  /* 键盘选中：1px 绿色描边 + 辉光，不再铺底色 */
   .row.sel{
-    background-size: 100% 100%;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px rgba(43,255,136,.62),
+                0 0 26px -12px rgba(43,255,136,.75);
   }
-  .row.sel::before{ transform: scaleY(1); background: #e8fff1; }
+  .row.sel::before{ transform: scaleY(0); }
   .row.sel.ping::after{
-    animation: sweep .55s cubic-bezier(.2,.7,.3,1);
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.42), transparent);
+    animation: sweep .6s cubic-bezier(.2,.7,.3,1);
+    background: linear-gradient(90deg, transparent, rgba(214,255,232,.22), transparent);
   }
-  .row.sel .name,
-  .row.sel .idx,
-  .row.sel .host,
-  .row.sel .arrow,
-  .row.sel .tag{ color: var(--ink); text-shadow: none; }
-  .row.sel .leader{ border-bottom-color: rgba(0,26,12,.45); }
-  .row.sel .arrow{ transform: translate(3px, -3px); filter: none; }
+  .row.sel .name{ color: var(--accent); text-shadow: 0 0 12px rgba(43,255,136,.4); }
+  .row.sel .idx{ color: var(--accent-dim); }
+  .row.sel .host{ color: #a9c6b2; }
+  .row.sel .tag{ color: var(--accent-dim); border-color: var(--accent-dim); }
+  .row.sel .leader{ border-bottom-color: rgba(43,255,136,.34); }
+  .row.sel .arrow{ color: var(--accent); transform: translate(3px, -3px); filter: none; }
 
   /* 首次进入：渐显 */
   .hero,
