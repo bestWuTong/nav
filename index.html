@@ -219,6 +219,14 @@
                 border-color .18s ease .05s;
   }
 
+  /* 解码用的单字格：宽度由 JS 锁死，换字不会撑动排版 */
+  .dc{
+    display: inline-block;
+    white-space: pre;
+    text-align: center;
+    vertical-align: baseline;
+  }
+
   .idx{
     flex: 0 0 auto;
     font-size: 11px;
@@ -584,15 +592,134 @@ var SITES = [
     });
   });
 
-  /* ── ⑤ 逐条渐显 ─────────────────────────────────────────── */
+  /* ── ⑤ 乱码解码：先随机抖动，再从左上到右每 50ms 锁定一个字符 ── */
+  var POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@*+-=<>/\\|!?[]{}()";
+  var REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  var activeDecodes = 0;
+  var decodedHosts = [];
+
+  function remember(host) {
+    if (decodedHosts.indexOf(host) < 0) decodedHosts.push(host);
+  }
+
+  /* 窗口尺寸/字号变化后旧的字格宽度会失配，把定宽格子还原成整段文本 */
+  function restoreAll() {
+    decodedHosts.forEach(function (host) {
+      var cells = [].slice.call(host.children).filter(function (c) {
+        return c.classList && c.classList.contains("dc");
+      });
+      if (!cells.length) return;
+      host.insertBefore(
+        document.createTextNode(cells.map(function (c) { return c.textContent; }).join("")),
+        cells[0]
+      );
+      cells.forEach(function (c) { host.removeChild(c); });
+    });
+    decodedHosts = [];
+  }
+
+  function scramble(host) {
+    if (!host) return;
+
+    /* 只处理第一个非空文本节点，保留其后的小标签等子元素 */
+    var node = null;
+    for (var i = 0; i < host.childNodes.length; i++) {
+      var n = host.childNodes[i];
+      if (n.nodeType === 3 && n.nodeValue.trim()) { node = n; break; }
+    }
+    if (!node) return;
+
+    var text = node.nodeValue;
+    var frag = document.createDocumentFragment();
+    var cells = [];
+
+    for (var k = 0; k < text.length; k++) {
+      var cell = document.createElement("span");
+      cell.className = "dc";
+      cell.textContent = text[k];
+      frag.appendChild(cell);
+      cells.push(cell);
+    }
+    host.replaceChild(frag, node);
+
+    /* 先用真实字形量出每格宽度并锁死，之后换字不会撑动排版 */
+    var widths = cells.map(function (c) { return c.getBoundingClientRect().width; });
+    cells.forEach(function (c, idx) { c.style.width = widths[idx] + "px"; });
+
+    if (REDUCED) {
+      for (var r = 0; r < cells.length; r++) cells[r].textContent = text[r];
+      remember(host);
+      return;
+    }
+
+    /* 立即先打乱，避免第一帧露出原文 */
+    for (var s0 = 0; s0 < cells.length; s0++) {
+      if (text[s0] !== " ") cells[s0].textContent = POOL[(Math.random() * POOL.length) | 0];
+    }
+
+    var randomPhase = text.length <= 3 ? 160 : 90 + text.length * 8;
+    var start = performance.now();
+    var lastFlicker = -1000;
+    activeDecodes++;
+
+    function frame(now) {
+      var t = now - start;
+      var allLocked = true;
+
+      if (now - lastFlicker > 20) {
+        lastFlicker = now;
+        for (var j = 0; j < cells.length; j++) {
+          if (t >= randomPhase + j * 50) continue;
+          if (text[j] === " ") continue;
+          cells[j].textContent = POOL[(Math.random() * POOL.length) | 0];
+        }
+      }
+
+      for (var p = 0; p < cells.length; p++) {
+        if (t >= randomPhase + p * 50) {
+          if (cells[p].textContent !== text[p]) cells[p].textContent = text[p];
+        } else {
+          allLocked = false;
+        }
+      }
+
+      if (!allLocked) {
+        requestAnimationFrame(frame);
+      } else {
+        activeDecodes--;
+        remember(host);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ── ⑥ 逐条渐显，并让文字跟着解码 ───────────────────────── */
   (function reveal() {
     var els = Array.prototype.slice.call(
       document.querySelectorAll(".hero, .group-head, .row, .foot")
     );
     els.forEach(function (el, i) {
-      window.setTimeout(function () { el.classList.add("in"); }, 80 + i * 34);
+      window.setTimeout(function () {
+        el.classList.add("in");
+        var target =
+          el.classList.contains("hero") ? el.querySelector("h1") :
+          el.classList.contains("group-head") ? el.children[1] :
+          el.classList.contains("row") ? el.querySelector(".name") :
+          null;
+        scramble(target);
+      }, 80 + i * 34);
     });
   })();
+
+  /* 尺寸变了就还原文本，避免定宽字格被拉伸 */
+  var resizeTimer;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (activeDecodes === 0) restoreAll();
+    }, 300);
+  });
 
   tick();
   setInterval(tick, 1000);
