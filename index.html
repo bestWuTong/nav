@@ -110,18 +110,8 @@
 
   /* ── 头部 ── */
   .hero{
-    position: relative;
-    padding: 2px 0 clamp(14px, 2.6vw, 20px) clamp(12px, 2.4vw, 18px);
+    padding: 2px 0 clamp(14px, 2.6vw, 20px);
     border-bottom: 1px solid var(--faint);
-  }
-  .hero::before{
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 5px;
-    bottom: clamp(14px, 2.6vw, 20px);
-    width: 2px;
-    background: linear-gradient(180deg, var(--accent), rgba(43,255,136,.06));
   }
 
   .who{ min-width: 0; }
@@ -314,13 +304,6 @@
     to{ opacity: 1; translate: 0 0 }
   }
 
-  .hero::before{ transform-origin: center top; }
-  .hero.in::before{ animation: bar-grow .62s cubic-bezier(.22,1,.36,1) .14s both; }
-  @keyframes bar-grow{
-    from{ transform: scaleY(0) }
-    to{ transform: scaleY(1) }
-  }
-
   .gh-rule{ transform-origin: left center; }
   .group-head.in .gh-rule{ animation: rule-grow .7s cubic-bezier(.22,1,.36,1) .12s both; }
   @keyframes rule-grow{
@@ -369,7 +352,7 @@
     h1::after{ animation: none; }
     .hero, .group-head, .row, .foot{ opacity: 1; }
     .hero.in, .group-head.in, .row.in, .foot.in,
-    .hero.in::before, .group-head.in .gh-rule{ animation: none; }
+    .group-head.in .gh-rule{ animation: none; }
     .row::after{ display: none; }
     *{ transition: none !important; }
   }
