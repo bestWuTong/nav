@@ -179,9 +179,9 @@
     overflow: hidden;
     background-color: transparent;
     box-shadow: inset 0 0 0 1px rgba(43,255,136,0);
-    transition: background-color .22s ease,
-                box-shadow .24s ease,
-                transform .24s cubic-bezier(.22,1,.36,1);
+    transition: background-color .1s linear,
+                box-shadow .12s ease,
+                transform .1s cubic-bezier(.22,1,.36,1);
   }
   .row[hidden]{ display: none; }
 
@@ -195,36 +195,14 @@
     background: var(--accent);
     transform: scaleY(0);
     transform-origin: center top;
-    transition: transform .3s cubic-bezier(.22,1,.36,1), background-color .2s ease;
-  }
-
-  .row::after{
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    background: linear-gradient(90deg,
-      transparent 0%,
-      rgba(255,255,255,.08) 40%,
-      rgba(226,255,240,.26) 50%,
-      rgba(255,255,255,.08) 60%,
-      transparent 100%);
-    transform: translateX(-101%);
-  }
-
-  @keyframes sweep{
-    0%{ transform: translateX(-101%); opacity: 0 }
-    15%{ opacity: 1 }
-    85%{ opacity: 1 }
-    100%{ transform: translateX(101%); opacity: 0 }
+    transition: transform .13s cubic-bezier(.22,1,.36,1), background-color .12s linear;
   }
 
   .row > span{
-    transition: color .18s ease .05s,
-                text-shadow .26s ease,
-                transform .26s cubic-bezier(.22,1,.36,1),
-                border-color .18s ease .05s;
+    transition: color .1s linear,
+                text-shadow .12s ease,
+                transform .13s cubic-bezier(.22,1,.36,1),
+                border-color .1s linear;
   }
 
   /* 解码用的单字格：宽度由 JS 锁死，换字不会撑动排版 */
@@ -233,6 +211,8 @@
     white-space: pre;
     text-align: center;
     vertical-align: baseline;
+    /* 关键：字格自己不能再吃 letter-spacing，否则宽度被重复计算、整串变宽 */
+    letter-spacing: 0;
   }
 
   .idx{
@@ -292,7 +272,6 @@
     transform: translateX(2px);
   }
   .row:hover::before{ transform: scaleY(1); }
-  .row:hover::after{ animation: sweep .62s cubic-bezier(.2,.7,.3,1) .02s; }
   .row:hover .name{ color: var(--accent); text-shadow: 0 0 14px rgba(43,255,136,.45); }
   .row:hover .idx{ color: var(--accent-dim); }
   .row:hover .host{ color: #a2bcab; }
@@ -311,10 +290,6 @@
                 0 0 26px -12px rgba(43,255,136,.75);
   }
   .row.sel::before{ transform: scaleY(0); }
-  .row.sel.ping::after{
-    animation: sweep .6s cubic-bezier(.2,.7,.3,1);
-    background: linear-gradient(90deg, transparent, rgba(214,255,232,.22), transparent);
-  }
   .row.sel .name{ color: var(--accent); text-shadow: 0 0 12px rgba(43,255,136,.4); }
   .row.sel .idx{ color: var(--accent-dim); }
   .row.sel .host{ color: #a9c6b2; }
@@ -427,7 +402,7 @@
     <noscript><p style="color:#71897a;font-size:12px;margin:16px 0">本页条目由 JavaScript 渲染，请启用 JavaScript 后查看。</p></noscript>
 
     <div class="foot">
-      <span>© <span id="year">2026</span> 無同 · bestwutong.top</span>
+      <span>© <span id="year">2026</span> <span class="foot-rest">無同 · bestwutong.top</span></span>
     </div>
 
   </div>
@@ -546,11 +521,21 @@ var SITES = [
 
   var clockEl = document.getElementById("clock");
   var yearEl = document.getElementById("year");
+  var clockReady = false;   /* 解码完成前不让 tick 覆盖时钟 */
+  var clockCells = null;    /* 解码后保留定宽字格，避免数字宽度不同导致抖动 */
 
   function tick() {
     var d = new Date();
-    clockEl.textContent =
-      pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+    if (clockReady) {
+      var hms = pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+      if (clockCells && clockCells.length === hms.length) {
+        for (var i = 0; i < hms.length; i++) {
+          if (clockCells[i].textContent !== hms[i]) clockCells[i].textContent = hms[i];
+        }
+      } else {
+        clockEl.textContent = hms;
+      }
+    }
     yearEl.textContent = d.getFullYear();
   }
 
@@ -565,20 +550,12 @@ var SITES = [
     }
   }
 
-  function ping(el) {
-    if (!el) return;
-    el.classList.remove("ping");
-    void el.offsetWidth;
-    el.classList.add("ping");
-  }
-
   function move(step) {
     if (!vis.length) return;
     sel = sel < 0
       ? (step > 0 ? 0 : vis.length - 1)
       : (sel + step + vis.length) % vis.length;
     paintSel();
-    ping(vis[sel]);
   }
 
   function openSel() {
@@ -603,6 +580,8 @@ var SITES = [
 
   /* ── ⑤ 乱码解码：先随机抖动，再从左上到右每 50ms 锁定一个字符 ── */
   var POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@*+-=<>/\\|!?[]{}()";
+  var RAND_PHASE = 110;   // 随机抖动阶段（毫秒）
+  var LOCK_STEP = 50;     // 主文字每字锁定间隔
   var REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   var activeDecodes = 0;
@@ -626,9 +605,20 @@ var SITES = [
       cells.forEach(function (c) { host.removeChild(c); });
     });
     decodedHosts = [];
+    clockCells = null;
   }
 
-  function scramble(host) {
+  function textOf(el) {
+    if (!el) return "";
+    for (var i = 0; i < el.childNodes.length; i++) {
+      var n = el.childNodes[i];
+      if (n.nodeType === 3 && n.nodeValue.trim()) return n.nodeValue;
+    }
+    return "";
+  }
+
+  /* total：从开始到完全锁定的总时长；pool：自定义乱码字符集；done：锁完回调 */
+  function scramble(host, total, pool, done) {
     if (!host) return;
 
     /* 只处理第一个非空文本节点，保留其后的小标签等子元素 */
@@ -640,6 +630,12 @@ var SITES = [
     if (!node) return;
 
     var text = node.nodeValue;
+    var glyphs = pool || POOL;
+    var canShake = [];
+    for (var c0 = 0; c0 < text.length; c0++) {
+      canShake.push(pool ? pool.indexOf(text[c0]) > -1 : text[c0] !== " ");
+    }
+
     var frag = document.createDocumentFragment();
     var cells = [];
 
@@ -659,15 +655,19 @@ var SITES = [
     if (REDUCED) {
       for (var r = 0; r < cells.length; r++) cells[r].textContent = text[r];
       remember(host);
+      if (done) done();
       return;
     }
 
     /* 立即先打乱，避免第一帧露出原文 */
     for (var s0 = 0; s0 < cells.length; s0++) {
-      if (text[s0] !== " ") cells[s0].textContent = POOL[(Math.random() * POOL.length) | 0];
+      if (canShake[s0]) cells[s0].textContent = glyphs[(Math.random() * glyphs.length) | 0];
     }
 
-    var randomPhase = text.length <= 3 ? 160 : 90 + text.length * 8;
+    /* 同一行共用 total，字多的（网址）间隔更小，和标题同时锁完 */
+    var step = total ? (total - RAND_PHASE) / Math.max(1, cells.length - 1) : LOCK_STEP;
+    if (!(step > 3)) step = 3;
+
     var start = performance.now();
     var lastFlicker = -1000;
     activeDecodes++;
@@ -676,17 +676,17 @@ var SITES = [
       var t = now - start;
       var allLocked = true;
 
-      if (now - lastFlicker > 20) {
+      if (now - lastFlicker > 28) {
         lastFlicker = now;
         for (var j = 0; j < cells.length; j++) {
-          if (t >= randomPhase + j * 50) continue;
-          if (text[j] === " ") continue;
-          cells[j].textContent = POOL[(Math.random() * POOL.length) | 0];
+          if (t >= RAND_PHASE + j * step) continue;
+          if (!canShake[j]) continue;
+          cells[j].textContent = glyphs[(Math.random() * glyphs.length) | 0];
         }
       }
 
       for (var p = 0; p < cells.length; p++) {
-        if (t >= randomPhase + p * 50) {
+        if (t >= RAND_PHASE + p * step) {
           if (cells[p].textContent !== text[p]) cells[p].textContent = text[p];
         } else {
           allLocked = false;
@@ -698,12 +698,49 @@ var SITES = [
       } else {
         activeDecodes--;
         remember(host);
+        if (done) done();
       }
     }
     requestAnimationFrame(frame);
   }
 
-  /* ── ⑥ 逐条渐显，并让文字跟着解码 ───────────────────────── */
+  /* 单块文字：按字数算总时长，长串封顶 */
+  function decodeText(el, cap) {
+    if (!el) return;
+    var len = textOf(el).length || 1;
+    scramble(el, RAND_PHASE + Math.min((len - 1) * LOCK_STEP, cap || 600));
+  }
+
+  /* ── ⑥ 逐条渐显，并让全部文字跟着解码 ───────────────────── */
+  decodeText(document.querySelector(".tb-name"), 420);
+
+  /* 右上角时钟：先用随机数字跳动，再锁成真实时间，之后交给 tick */
+  (function decodeClock() {
+    var d = new Date();
+    var now = pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+    clockEl.textContent = now;
+    scramble(clockEl, RAND_PHASE + 5 * LOCK_STEP, "0123456789", function () {
+      var cells = Array.prototype.slice.call(clockEl.children).filter(function (c) {
+        return c.classList && c.classList.contains("dc");
+      });
+      if (cells.length) {
+        /* 数字宽度不一致（8px / 9px），统一成最宽的那一档 */
+        var maxW = 0;
+        cells.forEach(function (c) {
+          if (/[0-9]/.test(c.textContent)) {
+            maxW = Math.max(maxW, parseFloat(c.style.width) || 0);
+          }
+        });
+        cells.forEach(function (c) {
+          if (/[0-9]/.test(c.textContent)) c.style.width = maxW + "px";
+        });
+        clockCells = cells;
+      }
+      clockReady = true;
+      tick();
+    });
+  })();
+
   (function reveal() {
     var els = Array.prototype.slice.call(
       document.querySelectorAll(".hero, .group-head, .row, .foot")
@@ -711,12 +748,27 @@ var SITES = [
     els.forEach(function (el, i) {
       window.setTimeout(function () {
         el.classList.add("in");
-        var target =
-          el.classList.contains("hero") ? el.querySelector("h1") :
-          el.classList.contains("group-head") ? el.children[1] :
-          el.classList.contains("row") ? el.querySelector(".name") :
-          null;
-        scramble(target);
+
+        if (el.classList.contains("hero")) {
+          var h1 = el.querySelector("h1");
+          var t1 = RAND_PHASE + ((textOf(h1).length || 1) - 1) * LOCK_STEP;
+          scramble(h1, t1);
+          scramble(el.querySelector(".h1-sub"), t1);
+
+        } else if (el.classList.contains("group-head")) {
+          decodeText(el.children[1], 480);
+
+        } else if (el.classList.contains("row")) {
+          var nameEl = el.querySelector(".name");
+          var t2 = RAND_PHASE + ((textOf(nameEl).length || 1) - 1) * LOCK_STEP;
+          scramble(nameEl, t2);
+          scramble(el.querySelector(".idx"), t2);
+          scramble(el.querySelector(".host"), t2);
+          scramble(el.querySelector(".tag"), t2);
+
+        } else {
+          decodeText(el.querySelector(".foot-rest"), 560);
+        }
       }, 80 + i * 34);
     });
   })();
